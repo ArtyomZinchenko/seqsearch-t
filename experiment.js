@@ -1,60 +1,95 @@
-/* Study 3 relocation experiments, browser version (jsPsych 8). One code base for both experiments;
- * config.js (written by build_web.py) says which experiment this copy is and where data go.
- * The trial lists trials/S001.json ... come from design.py (same displays as the lab version).
+/* Study 3 relocation experiments (STSLS3), browser version (jsPsych 8). One code base for both
+ * experiments; config.js (written by build_web.py) says which experiment this copy is.
+ * The trial lists trials/S001.json ... S048.json come from design.py (same displays as the lab version).
  *
- * URL parameters (index.html?...):
+ * URL parameters (index.html?id=<SONA code>&...):
  *   id=abc123     SONA survey code (SONA adds it): used for the credit link and the file name
- *   subj=7        trial list 1..nLists (tests). Without it, DataPipe's condition assignment picks
- *                 the list (balanced over participants); if DataPipe is unreachable, a random list.
- *   lang=de|en    language (default de)
- *   quick=1       short test run (3 practice trials, blocks 1, 2, 61, 62 with 4 trials, 3 recognition)
- *   auto=1        tests only: simulated responses
- * Data: CSV, one row per trial (same columns as the lab version + online columns), uploaded to
- * DataPipe: a part file at every break (trials since the previous part) and the full file at the
- * end. Runs with subj= or quick= get the prefix TEST_. If the final upload fails, the participant
- * downloads the file and e-mails it. With a SONA id, the end page links to the SONA credit.
+ *   (none)        participant number from the assignment service (Apps Script, ../assign_apps_script.gs,
+ *                 URL in index.html): the lowest number neither completed nor held by a session started
+ *                 in the last 2 h; list = (participant - 1) mod 48 + 1. The number is confirmed only after
+ *                 DataPipe has saved the full file, so completed participants are numbered 1, 2, 3, ...
+ *                 without gaps. Without a service URL: DataPipe's condition counter (leaves gaps).
+ *                 If both fail: random list, participant "xxx".
+ *   subj=7        tests: trial list 7 (= participant 7); no number is used up. The file gets TEST_.
+ *   list=17&p=101 refill: list 17, participant 101, a real run (uploads), no assignment call.
+ *                 check_lists.py prints these links.
+ *   lang=de|en    language; without it the participant chooses on the first page
+ *   demo=1        visitor demo: short, random list, no consent/info form, nothing saved or sent
+ *   quick=1       short test run (3 practice trials, blocks 1, 5, 61, 65 with 4 trials, 3 recognition)
+ *   auto=1        simulated responses (tests only; nothing is uploaded)
+ *   testassign=1  headless tests only (with script.google.com and pipe.jspsych.org intercepted): lets a
+ *                 quick run use the assignment service. Otherwise test runs never draw a number.
+ * Flow: language -> information/consent -> info form -> fullscreen -> instructions -> 10 practice
+ * trials -> 120 blocks (break with feedback every 5) -> recognition -> upload -> end page.
+ * Data: only complete data sets. One JSON file at the end (jsPsych data, every row), no part files:
+ * STSLS3_<experiment>_P001_L001_<SONA code>_<time>_full.json; test runs get the prefix TEST_.
+ * web_to_tsv.py converts it into the lab version's TSV. If the upload fails, the participant
+ * downloads the file and e-mails it. The contact e-mail is set only in contact.js.
  * Shift+Esc aborts and downloads the data so far (tests).
  */
 const CONF = window.EXP_CONFIG;
 const P = new URLSearchParams(window.location.search);
-const LANG = P.get("lang") === "en" ? "en" : "de";
-const QUICK = P.get("quick") === "1";
+let LANG = ["de", "en"].includes(P.get("lang")) ? P.get("lang") : null;   // null: participant chooses
+const DEMO = P.get("demo") === "1";
+const QUICK = P.get("quick") === "1" || DEMO;
 const AUTO = P.get("auto") === "1";
 const SONA_ID = (P.get("id") || "").replace(/[^A-Za-z0-9_-]/g, "");
 const FROM_SONA = SONA_ID !== "" && SONA_ID !== "SURVEY_CODE";
 const IS_TEST = P.has("subj") || QUICK || AUTO;
+const UPLOAD = !!CONF.datapipeId && !AUTO && !DEMO;     // simulated runs and the demo never upload
+const DRAW_NUMBER = UPLOAD && (!IS_TEST || P.get("testassign") === "1");   // test runs never use up a number
+const ASSIGN_URL = window.STUDY_ASSIGN_URL || "";
+const CONTACT = window.STUDY_CONTACT || "";
+const STUDY = "STSLS3_" + CONF.experiment;
+const ACC_WARNING = 85;          // % correct since the previous break; below: the break asks for more care
 
-const COLS = ["experiment", "subj", "source", "lang", "age", "gender", "handedness", "key_mapping", "task",
-  "block", "phase", "trial_in_block", "trial_index", "context", "context_id", "learn_tto", "moved",
-  "syms", "letters", "places", "target_tto", "target_place", "digit", "response", "correct",
-  "timeout", "rt", "item_durs", "frame_ms", "date",
-  // online only
-  "sona_id", "subj_source", "test_run", "window_w", "window_h", "fullscreen", "screen_w", "screen_h",
-  "dpr", "user_agent", "start"];
+const KEYNAMES = { de: { ArrowUp: "OBEN", ArrowDown: "UNTEN" }, en: { ArrowUp: "UP", ArrowDown: "DOWN" } };
 
-const KEYNAME = { de: { ArrowUp: "OBEN", ArrowDown: "UNTEN" }, en: { ArrowUp: "UP", ArrowDown: "DOWN" } }[LANG];
-
-const TXT = {
+const TXTS = {
   de: {
     mobile: "<p>Dieses Experiment funktioniert nur an einem Computer mit Tastatur.<br>Bitte öffnen Sie den Link an einem Laptop oder PC.</p>",
-    welcome: "<p><b>Willkommen!</b></p><p>Das Experiment dauert etwa <b>eine Stunde</b> (mit kurzen Pausen).</p>" +
-      "<p>Bitte nehmen Sie an einem Computer mit Tastatur teil, in einer ruhigen Umgebung,<br>" +
-      "und schließen Sie andere Programme und Browser-Tabs.</p>",
-    start: "Weiter",
-    demoTitle: "<p>Bitte machen Sie einige Angaben zu Ihrer Person.</p>",
-    age: "Alter (Jahre)", gender: "Geschlecht", handed: "Händigkeit",
-    genders: ["weiblich", "männlich", "divers", "keine Angabe"], hands: ["rechts", "links", "beidhändig"],
+    consent: (mail) => "<div class='left'><h2>Teilnahmeinformation und Einverständnis</h2>" +
+      "<p><b>Worum geht es?</b> In dieser Studie untersuchen wir, wie schnell und genau Menschen auf visuelle Reize reagieren, " +
+      "die kurz nacheinander an verschiedenen Orten auf dem Bildschirm erscheinen. Sie sehen in jedem Durchgang einige Buchstaben " +
+      "und eine Ziffer und geben per Pfeiltaste an, welche Ziffer erschienen ist. Die genaue Anleitung folgt.</p>" +
+      "<p><b>Dauer:</b> etwa <b>60–75 Minuten</b>, mit kurzen Pausen.</p>" +
+      "<p><b>Genauigkeit:</b> Bitte arbeiten Sie während des gesamten Experiments <b>konzentriert und so genau wie möglich</b>. " +
+      "Ihre Daten sind für uns nur verwertbar, wenn Sie die Aufgabe ernsthaft bearbeiten. " +
+      "<b>Wir prüfen Genauigkeit und Reaktionszeiten jedes Datensatzes.</b></p>" +
+      "<p><b>Versuchspersonenstunden:</b> Die Gutschrift erfolgt <b>nur bei vollständiger Teilnahme</b>, also wenn Sie das Experiment " +
+      "bis zum Ende durchführen und Ihr vollständiger Datensatz gespeichert wurde. Sie erhalten sie am Ende über den Knopf „Weiter zu SONA“.</p>" +
+      "<p><b>Freiwilligkeit:</b> Die Teilnahme ist freiwillig. Sie können jederzeit ohne Angabe von Gründen abbrechen, " +
+      "indem Sie das Browserfenster schließen (dann allerdings ohne Gutschrift).</p>" +
+      "<p><b>Daten:</b> Gespeichert werden Ihre Tastendrücke und Reaktionszeiten, Alter, Geschlecht, Händigkeit sowie technische Angaben " +
+      "zu Browser und Bildschirm, ohne Namen (nur mit Ihrem SONA-Code). Die Daten werden erst <b>am Ende</b> übertragen. " +
+      "<b>Bitte laden Sie am Ende zusätzlich die angebotene Datendatei herunter und bewahren Sie sie auf, bis Ihnen die Teilnahme " +
+      "gutgeschrieben wurde</b>, damit bei einem Übertragungsfehler nichts verloren geht.</p>" +
+      "<p><b>Voraussetzungen:</b> ein Computer oder Laptop mit Tastatur (kein Tablet oder Smartphone), ein ruhiger Raum ohne Unterbrechungen. " +
+      "Bitte schalten Sie Ihr Handy stumm und schließen Sie andere Programme. Bitte nehmen Sie nur einmal teil.</p>" +
+      `<p><b>Kontakt</b> bei Fragen oder Problemen: ${mail}</p></div>`,
+    consentCheck: "Ich habe die Informationen gelesen und bin mit der Teilnahme einverstanden.",
+    info: "<p>Bitte machen Sie ein paar Angaben zu Ihrer Person.</p>",
+    age: "Alter (Jahre)", gender: "Geschlecht", genderOpts: [["F", "weiblich"], ["M", "männlich"], ["D", "divers"]],
+    hand: "Händigkeit", handOpts: [["R", "rechts"], ["L", "links"]], next: "Weiter",
     fs: "<p>Das Experiment läuft im Vollbildmodus.</p><p>Klicken Sie auf „Weiter“, um ihn zu starten.</p>",
     fsLost: "<p>Der Vollbildmodus wurde beendet.</p><p>Bitte klicken Sie auf „Weiter“, um zum Vollbild zurückzukehren.</p>",
-    instr: (k4, k5) => "<p>In jedem Durchgang erscheinen in den grauen Feldern nacheinander vier Buchstaben " +
+    instr: (k4, k5) => "<p><b>Anleitung</b></p><p>In jedem Durchgang erscheinen in den grauen Feldern nacheinander vier Buchstaben " +
       "und eine Ziffer (4 oder 5).</p><p>Ihre Aufgabe: Sobald die Ziffer erscheint, drücken Sie so schnell und so genau wie möglich<br>" +
       `bei <b>4</b> die Pfeiltaste <b>${k4}</b>,<br>bei <b>5</b> die Pfeiltaste <b>${k5}</b>.</p>` +
       "<p>Die Buchstaben können Sie ignorieren. Schauen Sie während des Durchgangs auf das Kreuz in der Mitte.</p>" +
-      "<p>Zuerst kommen einige Übungsdurchgänge.</p><p>Drücken Sie die Leertaste, um zu beginnen.</p>",
-    practiceEnd: (k4, k5) => `<p>Die Übung ist beendet.</p><p>Zur Erinnerung: 4 = Pfeiltaste <b>${k4}</b>, 5 = Pfeiltaste <b>${k5}</b>.</p>` +
-      "<p>Drücken Sie die Leertaste, um das Experiment zu starten.</p>",
-    break: (d, n) => `<p>Kurze Pause.</p><p>Sie haben ${d} von ${n} Abschnitten geschafft.</p><p>Drücken Sie die Leertaste, um weiterzumachen.</p>`,
-    breakWait: (d, n) => `<p>Kurze Pause.</p><p>Sie haben ${d} von ${n} Abschnitten geschafft.</p><p>&nbsp;</p>`,
+      "<p>Bitte arbeiten Sie während des gesamten Experiments <b>konzentriert und so genau wie möglich</b>. " +
+      "Ihre Daten sind für uns nur verwertbar, wenn Sie die Aufgabe ernsthaft bearbeiten. Wir prüfen Genauigkeit und Reaktionszeiten jedes Datensatzes.</p>" +
+      "<p>Bitte bleiben Sie im Vollbildmodus und wechseln Sie nicht in andere Fenster. Pausen sind nur in den vorgesehenen Pausen möglich.</p>" +
+      "<p>Zuerst folgen einige Übungsdurchgänge. Drücken Sie die Leertaste, um die Übung zu starten.</p>",
+    practiceEnd: (k4, k5, n) => `<p>Die Übung ist beendet.</p><p>Zur Erinnerung: 4 = Pfeiltaste <b>${k4}</b>, 5 = Pfeiltaste <b>${k5}</b>.</p>` +
+      `<p>Jetzt beginnt das eigentliche Experiment: ${n} kurze Blöcke mit regelmäßigen Pausen (insgesamt etwa 55 Minuten).</p>` +
+      "<p>Bitte bleiben Sie bis zum Ende <b>konzentriert</b> und antworten Sie so schnell und so genau wie möglich.</p>" +
+      "<p>Drücken Sie die Leertaste, um zu beginnen.</p>",
+    breakHead: (d, n) => `<p>Kurze Pause.</p><p>Sie haben Abschnitt ${d} von ${n} geschafft.</p>`,
+    breakStats: (acc, rt) => `<p>Richtig: ${acc} %&nbsp;&nbsp;&nbsp;&nbsp;Mittlere Reaktionszeit: ${rt} ms</p>`,
+    breakWarn: "<p class='warn'>In diesem Abschnitt waren Sie weniger genau. Bitte achten Sie wieder genau darauf, welche Ziffer (4 oder 5) erscheint.</p>",
+    breakWait: "<p>&nbsp;</p>",
+    breakGo: "<p>Drücken Sie die Leertaste, um weiterzumachen.</p>",
     wrong: "Falsch!",
     recog: "<p>Fast geschafft!</p><p>Ohne dass Sie es wussten, wurde die Hälfte der Buchstabenfolgen im Experiment " +
       "immer wieder gezeigt: einige Folgen haben Sie sehr oft gesehen.</p>" +
@@ -63,32 +98,60 @@ const TXT = {
       "Drücken Sie danach <b>J</b>, wenn Sie glauben, die Folge schon gesehen zu haben, und <b>N</b>, wenn nicht.</p>" +
       "<p>Es gibt keine Zeitbegrenzung. Wenn Sie unsicher sind, raten Sie.</p><p>Drücken Sie die Leertaste, um zu beginnen.</p>",
     recogQ: "Schon gesehen?   J = ja    N = nein",
-    saving: "<p>Die Daten werden gespeichert ... bitte warten und das Fenster nicht schließen.</p>",
-    savedOk: "<p><b>Vielen Dank!</b> Ihre Daten wurden gespeichert.</p><p>Zur Sicherheit können Sie die Datei auch herunterladen:</p>",
-    savedFail: (err, contact) => `<p><b>Die Daten konnten nicht automatisch gespeichert werden</b> (${err}).</p>` +
-      `<p>Bitte laden Sie die Datei herunter und schicken Sie sie per E-Mail an ${contact}. Vielen Dank!</p>`,
+    demoEnd: "<h2>Ende der Demo</h2><p>Das war eine kurze Demo-Version. Es wurden keine Daten gespeichert oder übertragen.</p>" +
+      "<p>Sie können das Fenster jetzt schließen.</p>",
+    saving: "<p>Der letzte Teil ist beendet. Vielen Dank!</p><p>Die Daten werden gespeichert, bitte warten und das Fenster nicht schließen …</p>",
+    savedOk: "<h2>Vielen Dank für Ihre Teilnahme!</h2><p>Ihre Daten wurden erfolgreich übertragen.</p>" +
+      "<p><b>Bitte laden Sie zur Sicherheit noch die Datendatei herunter und bewahren Sie sie auf, bis Ihnen die Teilnahme gutgeschrieben wurde:</b></p>",
+    savedFail: (err, mail) => `<h2>Vielen Dank für Ihre Teilnahme!</h2><p>Leider konnten die Daten nicht automatisch gespeichert werden (${err}).</p>` +
+      `<p><b>Bitte laden Sie die Datei herunter und schicken Sie sie per E-Mail an: ${mail}</b></p>`,
     download: "Datei herunterladen", toSona: "Weiter zu SONA (Gutschrift)", closeWindow: "Danach können Sie das Fenster schließen.",
+    then: "Danach (für die Gutschrift bitte unbedingt klicken):",
     experimenter: "die Versuchsleitung",
   },
   en: {
     mobile: "<p>This experiment only works on a computer with a keyboard.<br>Please open the link on a laptop or desktop computer.</p>",
-    welcome: "<p><b>Welcome!</b></p><p>The experiment takes about <b>one hour</b> (with short breaks).</p>" +
-      "<p>Please take part on a computer with a keyboard, in a quiet place,<br>and close other programs and browser tabs.</p>",
-    start: "Continue",
-    demoTitle: "<p>Please tell us a little about yourself.</p>",
-    age: "Age (years)", gender: "Gender", handed: "Handedness",
-    genders: ["female", "male", "diverse", "prefer not to say"], hands: ["right", "left", "both"],
+    consent: (mail) => "<div class='left'><h2>Participant information and consent</h2>" +
+      "<p><b>What is this about?</b> In this study we examine how quickly and accurately people respond to visual stimuli that " +
+      "appear briefly, one after another, at different places on the screen. On each trial you will see some letters and a digit " +
+      "and indicate with an arrow key which digit appeared. Detailed instructions follow.</p>" +
+      "<p><b>Duration:</b> about <b>60–75 minutes</b>, with short breaks.</p>" +
+      "<p><b>Accuracy:</b> Please stay <b>focused and respond as accurately as possible</b> throughout the experiment. " +
+      "Your data are only usable if you take the task seriously. <b>We check the accuracy and response times of every data set.</b></p>" +
+      "<p><b>Credit:</b> Credit is granted <b>only for complete participation</b>, i.e. if you finish the experiment and your complete " +
+      "data set has been saved. You receive it at the end via the button “Continue to SONA”.</p>" +
+      "<p><b>Voluntary participation:</b> Participation is voluntary. You can stop at any time without giving reasons by closing " +
+      "the browser window (but then without credit).</p>" +
+      "<p><b>Data:</b> We store your key presses and response times, age, gender, handedness and technical details of your browser " +
+      "and screen, without your name (only with your SONA code). The data are sent only <b>at the end</b>. " +
+      "<b>Please also download the data file offered at the end and keep it until your participation has been credited</b>, " +
+      "so that nothing is lost if the transfer fails.</p>" +
+      "<p><b>Requirements:</b> a computer or laptop with a keyboard (no tablet or smartphone) and a quiet room without interruptions. " +
+      "Please silence your phone and close other programs. Please take part only once.</p>" +
+      `<p><b>Contact</b> for questions or problems: ${mail}</p></div>`,
+    consentCheck: "I have read the information and agree to take part.",
+    info: "<p>Please tell us a few things about yourself.</p>",
+    age: "Age (years)", gender: "Gender", genderOpts: [["F", "female"], ["M", "male"], ["D", "diverse"]],
+    hand: "Handedness", handOpts: [["R", "right"], ["L", "left"]], next: "Continue",
     fs: "<p>The experiment runs in full-screen mode.</p><p>Click “Continue” to switch to full screen.</p>",
     fsLost: "<p>Full-screen mode was left.</p><p>Please click “Continue” to return to full screen.</p>",
-    instr: (k4, k5) => "<p>On every trial, four letters and one digit (4 or 5) appear one after another in the grey squares.</p>" +
+    instr: (k4, k5) => "<p><b>Instructions</b></p><p>On every trial, four letters and one digit (4 or 5) appear one after another in the grey squares.</p>" +
       "<p>Your task: as soon as the digit appears, press as quickly and accurately as possible<br>" +
       `the <b>${k4}</b> arrow key for <b>4</b>,<br>the <b>${k5}</b> arrow key for <b>5</b>.</p>` +
       "<p>You can ignore the letters. Keep your eyes on the cross in the centre during the trial.</p>" +
-      "<p>First, there are a few practice trials.</p><p>Press SPACE to begin.</p>",
-    practiceEnd: (k4, k5) => `<p>Practice is over.</p><p>Reminder: 4 = <b>${k4}</b> arrow, 5 = <b>${k5}</b> arrow.</p>` +
-      "<p>Press SPACE to start the experiment.</p>",
-    break: (d, n) => `<p>Take a short break.</p><p>You have completed ${d} of ${n} parts.</p><p>Press SPACE to continue.</p>`,
-    breakWait: (d, n) => `<p>Take a short break.</p><p>You have completed ${d} of ${n} parts.</p><p>&nbsp;</p>`,
+      "<p>Please stay <b>focused and respond as accurately as possible</b> throughout the experiment. " +
+      "Your data are only usable if you take the task seriously. We check the accuracy and response times of every data set.</p>" +
+      "<p>Please stay in full-screen mode and do not switch to other windows. Breaks are only possible during the scheduled breaks.</p>" +
+      "<p>First, there are a few practice trials. Press SPACE to start the practice.</p>",
+    practiceEnd: (k4, k5, n) => `<p>The practice is over.</p><p>Reminder: 4 = <b>${k4}</b> arrow, 5 = <b>${k5}</b> arrow.</p>` +
+      `<p>The experiment starts now: ${n} short blocks with regular breaks (about 55 minutes in total).</p>` +
+      "<p>Please stay <b>focused</b> until the end and respond as quickly and as accurately as possible.</p>" +
+      "<p>Press SPACE to begin.</p>",
+    breakHead: (d, n) => `<p>Take a short break.</p><p>You have completed part ${d} of ${n}.</p>`,
+    breakStats: (acc, rt) => `<p>Correct: ${acc} %&nbsp;&nbsp;&nbsp;&nbsp;Mean response time: ${rt} ms</p>`,
+    breakWarn: "<p class='warn'>You were less accurate in this part. Please pay close attention again to which digit (4 or 5) appears.</p>",
+    breakWait: "<p>&nbsp;</p>",
+    breakGo: "<p>Press SPACE to continue.</p>",
     wrong: "Wrong!",
     recog: "<p>We are almost done.</p><p>Unknown to you, half of the letter sequences in this experiment were repeated " +
       "again and again: you saw some sequences very many times.</p>" +
@@ -97,29 +160,58 @@ const TXT = {
       "Then press <b>Y</b> if you think you saw the sequence before, and <b>N</b> if you did not.</p>" +
       "<p>There is no time limit. If you are unsure, please guess.</p><p>Press SPACE to begin.</p>",
     recogQ: "Seen before?   Y = yes    N = no",
-    saving: "<p>Saving the data ... please wait and do not close the window.</p>",
-    savedOk: "<p><b>Thank you!</b> Your data have been saved.</p><p>You can also download a copy:</p>",
-    savedFail: (err, contact) => `<p><b>The data could not be saved automatically</b> (${err}).</p>` +
-      `<p>Please download the file and send it by e-mail to ${contact}. Thank you!</p>`,
+    demoEnd: "<h2>End of the demo</h2><p>This was a short demo version. No data were saved or sent.</p>" +
+      "<p>You can close the window now.</p>",
+    saving: "<p>The last part is finished. Thank you very much!</p><p>Your data are being saved, please wait and do not close the window …</p>",
+    savedOk: "<h2>Thank you for taking part!</h2><p>Your data have been transferred.</p>" +
+      "<p><b>Please also download the data file as a backup and keep it until your participation has been credited:</b></p>",
+    savedFail: (err, mail) => `<h2>Thank you for taking part!</h2><p>Unfortunately the data could not be saved automatically (${err}).</p>` +
+      `<p><b>Please download the file and send it by e-mail to: ${mail}</b></p>`,
     download: "Download file", toSona: "Continue to SONA (credit)", closeWindow: "You can then close the window.",
+    then: "Then (please be sure to click, to receive your credit):",
     experimenter: "the experimenter",
   },
-}[LANG];
+};
+let TXT = TXTS.de, KEYNAME = KEYNAMES.de;
 
-let design = null, SUBJ = null, SUBJ_SOURCE = "", DEMO = { age: "", gender: "", handedness: "" };
+let design = null;
+let SUBJ = null, SUBJ_SOURCE = "";   // SUBJ = trial list 1..nLists (design.py subject number)
+let PART = null;                     // participant number 1, 2, 3, ... (assignment service); lists repeat after nLists
+let TOKEN = "";                      // assignment session, confirmed after the full file is saved
+let PERSON = { age: "", gender: "", handedness: "" };
 
 async function assignSubject() {
+  if (DEMO) { SUBJ = 1 + Math.floor(Math.random() * CONF.nLists); SUBJ_SOURCE = "demo"; return; }
   const s = parseInt(P.get("subj") || "", 10);
-  if (s > 0) { SUBJ = s; SUBJ_SOURCE = "url"; return; }
-  try {
-    const r = await fetch("https://pipe.jspsych.org/api/condition/", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ experimentID: CONF.datapipeId }) });
-    const j = await r.json();
-    if (r.ok && typeof j.condition === "number") {
-      SUBJ = (j.condition % CONF.nLists) + 1; SUBJ_SOURCE = "datapipe"; return;
+  if (s > 0) { SUBJ = (s - 1) % CONF.nLists + 1; PART = s; SUBJ_SOURCE = "url"; return; }
+  // Refill of a list left incomplete (check_lists.py prints these links): no assignment call.
+  const L = parseInt(P.get("list") || "", 10), p = parseInt(P.get("p") || "", 10);
+  if (L >= 1 && L <= CONF.nLists) { SUBJ = L; PART = p > 0 ? p : 1000 + L; SUBJ_SOURCE = "refill"; return; }
+  if (DRAW_NUMBER && ASSIGN_URL) {
+    // Gap-free assignment: lowest participant number not completed and not held by a session that
+    // started within the last 2 h (a dropout's number goes to the next person after that).
+    for (let attempt = 1; attempt <= 3 && !PART; attempt++) {
+      try {
+        const r = await fetch(`${ASSIGN_URL}?action=start&exp=${CONF.experiment}&sona=${encodeURIComponent(SONA_ID)}`);
+        const j = await r.json();
+        if (j.participant > 0 && j.list >= 1 && j.list <= CONF.nLists) {
+          PART = j.participant; SUBJ = j.list; TOKEN = j.token; SUBJ_SOURCE = "assign"; return;
+        }
+        SUBJ_SOURCE = "random (assignment error: " + (j.error || r.status) + ")";
+      } catch (e) { SUBJ_SOURCE = "random (assignment unreachable)"; }
+      await new Promise((res) => setTimeout(res, 1500 * attempt));
     }
-    SUBJ_SOURCE = "random (datapipe error: " + (j.error || r.status) + ")";
-  } catch (e) { SUBJ_SOURCE = "random (datapipe unreachable)"; }
+  } else if (DRAW_NUMBER) {
+    try {
+      const r = await fetch("https://pipe.jspsych.org/api/condition/", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ experimentID: CONF.datapipeId }) });
+      const j = await r.json();
+      if (r.ok && typeof j.condition === "number") {
+        PART = j.condition + 1; SUBJ = (j.condition % CONF.nLists) + 1; SUBJ_SOURCE = "datapipe"; return;
+      }
+      SUBJ_SOURCE = "random (datapipe error: " + (j.error || r.status) + ")";
+    } catch (e) { SUBJ_SOURCE = "random (datapipe unreachable)"; }
+  } else SUBJ_SOURCE = UPLOAD ? "random (test run)" : "random (no upload)";
   SUBJ = 1 + Math.floor(Math.random() * CONF.nLists);
 }
 
@@ -129,38 +221,15 @@ const stamp = () => {
   return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
 };
 const START_STAMP = stamp();
-const fileBase = () => `${IS_TEST ? "TEST_" : ""}${CONF.experiment}_S${pad(SUBJ)}${FROM_SONA ? "_" + SONA_ID : ""}_${START_STAMP}`;
-
-// ------------------------------------------------------------------ data as CSV (one row per trial)
-function csvCell(v) {
-  if (v === null || v === undefined) return "";
-  const s = String(v);
-  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-}
-function toCSV(rows) {
-  // trial_index in the CSV = the design's index (jsPsych's own trial_index is used for part files)
-  return [COLS.join(",")].concat(rows.map((r) => COLS.map((c) => csvCell(c === "trial_index" ? r.trial_index_design : r[c])).join(","))).join("\n") + "\n";
-}
-const trialRows = (filterFn) => jsPsych.data.get().filter({ trial_type: "seq-trial" }).filterCustom(filterFn || (() => true)).values();
+const fileBase = () => `${IS_TEST ? "TEST_" : ""}${STUDY}_P${PART ? pad(PART) : "xxx"}_L${pad(SUBJ)}${FROM_SONA ? "_" + SONA_ID : ""}_${START_STAMP}`;
 
 // ------------------------------------------------------------------ saving (DataPipe)
-function toBase64(text) {
-  const bytes = new TextEncoder().encode(text);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
-
-// base64 route (part files): does not count toward DataPipe's session limit and is not validated;
-// the final file goes through /api/data/ (one counted submission per participant).
-async function uploadToDataPipe(text, name, base64 = false) {
+async function uploadToDataPipe(text, name) {
   let lastError = "";
-  const url = base64 ? "https://pipe.jspsych.org/api/base64/" : "https://pipe.jspsych.org/api/data/";
-  const payload = base64 ? toBase64(text) : text;
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ experimentID: CONF.datapipeId, filename: name, data: payload }) });
+      const r = await fetch("https://pipe.jspsych.org/api/data/", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ experimentID: CONF.datapipeId, filename: name, data: text }) });
       if (r.status === 201 || r.status === 202) return { ok: true };
       let j = {};
       try { j = await r.json(); } catch (e) { /* no JSON body */ }
@@ -174,49 +243,56 @@ async function uploadToDataPipe(text, name, base64 = false) {
   return { ok: false, error: lastError };
 }
 
-let lastSavedIndex = -1, partNo = 0;
-function savePart() {
-  if (!CONF.datapipeId || AUTO) return;
-  const rows = trialRows((t) => t.trial_index > lastSavedIndex);
-  if (!rows.length) return;
-  lastSavedIndex = rows[rows.length - 1].trial_index;
-  partNo += 1;
-  const name = `${fileBase()}_part${String(partNo).padStart(2, "0")}.csv`;
-  uploadToDataPipe(toCSV(rows), name, true).then((r) => { if (!r.ok) console.warn("part upload failed", name, r.error); });
-}
+// Only complete data sets are kept: no part files at breaks, so a dropout leaves no file.
+const SAVE_PARTS = false;
 
 let warnOnLeave = true;
-window.addEventListener("beforeunload", (e) => { if (warnOnLeave && !IS_TEST) { e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("beforeunload", (e) => { if (warnOnLeave && !IS_TEST && !DEMO) { e.preventDefault(); e.returnValue = ""; } });
 
 class SavePlugin {
   constructor(jsPsych) { this.jsPsych = jsPsych; }
   async trial(el) {
+    if (DEMO) {                                  // nothing is saved in the demo
+      warnOnLeave = false;
+      window.__done = { demo: true };
+      el.innerHTML = `<div class="msg">${TXT.demoEnd}</div>`;
+      await new Promise(() => {});
+    }
     el.innerHTML = `<div class="msg">${TXT.saving}</div>`;
-    const text = toCSV(trialRows());
-    const name = `${fileBase()}_full.csv`;
-    const res = CONF.datapipeId && !AUTO ? await uploadToDataPipe(text, name) : { ok: false, error: "no upload (test)" };
+    const text = this.jsPsych.data.get().json();
+    const name = `${fileBase()}_full.json`;
+    const res = UPLOAD ? await uploadToDataPipe(text, name) : { ok: false, error: AUTO ? "test run, not uploaded" : "no DataPipe id" };
+    let confirmed = false;
+    if (res.ok && TOKEN) {                       // the number counts as used only once the data are saved
+      for (let attempt = 1; attempt <= 3 && !confirmed; attempt++) {
+        try { const r = await fetch(`${ASSIGN_URL}?action=done&exp=${CONF.experiment}&token=${encodeURIComponent(TOKEN)}`); confirmed = !!(await r.json()).ok; }
+        catch (e) { /* retry */ }
+        if (!confirmed) await new Promise((r2) => setTimeout(r2, 1500 * attempt));
+      }
+    }
     warnOnLeave = false;
-    window.__done = { ok: res.ok, error: res.error || "", name: name, csv: text };   // for automated tests
-    const link = `<a class="jspsych-btn" download="${name}" href="${URL.createObjectURL(new Blob([text], { type: "text/csv" }))}">${TXT.download}</a>`;
+    const link = `<a class="jspsych-btn" id="dl" download="${name}" href="${URL.createObjectURL(new Blob([text], { type: "application/json" }))}">${TXT.download}</a>`;
     const credit = FROM_SONA && CONF.sonaCompletionUrl ? CONF.sonaCompletionUrl + encodeURIComponent(SONA_ID) : null;
-    const creditHtml = credit ? `<p><a class="jspsych-btn" href="${credit}">${TXT.toSona}</a></p>` : `<p>${TXT.closeWindow}</p>`;
-    el.innerHTML = `<div class="msg">` + (res.ok ? `${TXT.savedOk}<p>${link}</p>${creditHtml}`
-      : `${TXT.savedFail(res.error, CONF.contact || TXT.experimenter)}<p>${link}</p>${creditHtml}`) + `</div>`;
-    await new Promise(() => {});
+    const creditHtml = credit ? `<p>${TXT.then}</p><p><a class="jspsych-btn" id="sona" href="${credit}">${TXT.toSona}</a></p>` : `<p>${TXT.closeWindow}</p>`;
+    el.innerHTML = `<div class="msg">` + (res.ok
+      ? `${TXT.savedOk}<p>${link}</p>${creditHtml}`
+      : `${TXT.savedFail(res.error, CONTACT || TXT.experimenter)}<p>${link}</p>${creditHtml}`) + `</div>`;
+    window.__done = { ok: res.ok, error: res.error || "", name: name, json: text, confirmed: confirmed, credit: credit };   // for automated tests
+    await new Promise(() => {});                 // the end page stays
   }
 }
-SavePlugin.info = { name: "save-data", version: "1.0.0", parameters: {}, data: {} };
+SavePlugin.info = { name: "save-data", version: "2.0.0", parameters: {}, data: {} };
 
 const jsPsych = initJsPsych({});
 
 // ------------------------------------------------------------------ timeline helpers
 function message(html, extra = {}) {
-  return Object.assign({ type: jsPsychHtmlKeyboardResponse, stimulus: `<div class="msg">${html}</div>`, choices: [" "] }, extra);
+  return Object.assign({ type: jsPsychHtmlKeyboardResponse, stimulus: `<div class="msg">${html}</div>`, choices: [" "],
+    trial_duration: AUTO ? 50 : null }, extra);
 }
 const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 function fullscreenTrial(html) {
-  return { type: jsPsychFullscreen, fullscreen_mode: true, message: `<div class="msg">${html}</div>`,
-    button_label: TXT.start };
+  return { type: jsPsychFullscreen, fullscreen_mode: true, message: `<div class="msg">${html}</div>`, button_label: TXT.next };
 }
 function fullscreenGuard() {
   return { timeline: [fullscreenTrial(TXT.fsLost)], conditional_function: () => !AUTO && !isFullscreen() };
@@ -229,80 +305,124 @@ function seqTrial(T) {
     keymap: km, yes_keys: LANG === "de" ? ["j"] : ["y", "z"], no_keys: ["n"], text_wrong: TXT.wrong,
     text_question: TXT.recogQ, autopilot: AUTO,
     data: {
-      experiment: CONF.experiment, subj: SUBJ, source: "online", lang: LANG, key_mapping: design.KeyMapping,
+      experiment: CONF.experiment, subj: SUBJ, participant: PART, source: "online", lang: LANG, key_mapping: design.KeyMapping,
       task: T.Task, block: T.Block, phase: T.Phase, trial_in_block: T.TrialInBlock, trial_index_design: T.TrialIndex,
       context: T.Context, context_id: T.ContextID, learn_tto: T.LearnTTO, moved: T.Moved,
       syms: T.Syms.join(""), letters: T.Letters, places: T.Places.join(" "), target_tto: T.TargetTTO,
       target_place: T.TargetPlace, digit: T.Digit,
     },
     on_finish: (d) => {
-      Object.assign(d, DEMO);
+      Object.assign(d, PERSON);
       d.date = new Date().toISOString().replace("T", " ").slice(0, 19);
     },
   };
   return { timeline: [fullscreenGuard(), t] };
 }
 
+function breakStats(done) {          // feedback for the main trials since the previous break
+  const every = design.BreakEvery;
+  const L = jsPsych.data.get().filter({ trial_type: "seq-trial", task: "main" }).values()
+    .filter((t) => t.block > (done - 1) * every && t.block <= done * every);
+  if (!L.length) return "";
+  const ok = L.filter((t) => t.correct === 1);
+  const acc = Math.round(100 * ok.length / L.length);
+  const rt = ok.length ? Math.round(ok.reduce((a, t) => a + t.rt, 0) / ok.length) : 0;
+  return TXT.breakStats(acc, rt) + (acc < ACC_WARNING ? TXT.breakWarn : "");
+}
+function breakTrials(done, total) {
+  const head = () => `<div class="msg">${TXT.breakHead(done, total)}${breakStats(done)}`;
+  return [
+    message("", { stimulus: () => `${head()}${TXT.breakWait}</div>`, choices: "NO_KEYS",
+      trial_duration: AUTO ? 50 : design.Stim.minBreak * 1000, data: { break_after_part: done } }),
+    message("", { stimulus: () => `${head()}${TXT.breakGo}</div>`, data: { break_after_part: done } }),
+  ];
+}
+
+function consentForm() {
+  return {
+    type: jsPsychSurveyHtmlForm,
+    preamble: `<div class="msg">${TXT.consent(CONTACT || TXT.experimenter)}</div>`,
+    html: `<p><label><input type="checkbox" name="consent" value="1" required> ${TXT.consentCheck}</label></p>`,
+    button_label: TXT.next,
+    data: { consent: 1 },
+  };
+}
+
+function infoForm() {
+  const sel = (name, label, opts) => `<p><label>${label}<br><select name="${name}" required>` +
+    `<option value=""></option>` + opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("") + `</select></label></p>`;
+  return {
+    type: jsPsychSurveyHtmlForm,
+    preamble: `<div class="msg">${TXT.info}</div>`,
+    html: `<p><label>${TXT.age}<br><input name="age" type="number" min="18" max="99" required></label></p>` +
+      sel("gender", TXT.gender, TXT.genderOpts) + sel("handedness", TXT.hand, TXT.handOpts),
+    button_label: TXT.next,
+    on_finish: (d) => {
+      PERSON = { age: parseInt(d.response.age, 10), gender: d.response.gender, handedness: d.response.handedness };
+      jsPsych.data.addProperties(PERSON);
+    },
+  };
+}
+
 function buildTimeline() {
   const km = design.KeyMapping === "A" ? ["ArrowUp", "ArrowDown"] : ["ArrowDown", "ArrowUp"];
   const k4 = KEYNAME[km[0]], k5 = KEYNAME[km[1]];
+  const nB = design.NLearn + design.NReloc, every = design.BreakEvery, nParts = nB / every;
   const tl = [];
-  if (!AUTO) {
-    tl.push({ type: jsPsychHtmlButtonResponse, stimulus: `<div class="msg">${TXT.welcome}</div>`, choices: [TXT.start] });
-    const opt = (arr) => arr.map((g) => `<option value="${g}">${g}</option>`).join("");
-    tl.push({
-      type: jsPsychSurveyHtmlForm, preamble: TXT.demoTitle, button_label: TXT.start,
-      html: `<p style="text-align:left">${TXT.age}: <input name="age" type="number" min="16" max="99" required></p>` +
-        `<p style="text-align:left">${TXT.gender}: <select name="gender" required><option value=""></option>${opt(TXT.genders)}</select></p>` +
-        `<p style="text-align:left">${TXT.handed}: <select name="handedness" required><option value=""></option>${opt(TXT.hands)}</select></p>`,
-      on_finish: (d) => { DEMO = { age: d.response.age, gender: d.response.gender, handedness: d.response.handedness }; },
-    });
-    tl.push(fullscreenTrial(TXT.fs));
-  }
+  if (AUTO || DEMO) PERSON = { age: 30, gender: "D", handedness: "R" };   // no forms; nothing is saved
+  else tl.push(consentForm(), infoForm());
+  if (!AUTO) tl.push(fullscreenTrial(TXT.fs));
   tl.push(message(TXT.instr(k4, k5)));
   (QUICK ? design.Practice.slice(0, 3) : design.Practice).forEach((T) => tl.push(seqTrial(T)));
-  tl.push(message(TXT.practiceEnd(k4, k5)));
+  tl.push(message(TXT.practiceEnd(k4, k5, nB)));
 
-  const nB = design.NLearn + design.NReloc, every = design.BreakEvery, nParts = nB / every;
   let blocks = [];
   for (let b = 1; b <= nB; b++) blocks.push(b);
-  if (QUICK) blocks = [1, 2, design.NLearn + 1, design.NLearn + 2];
+  if (QUICK) blocks = [1, every, design.NLearn + 1, design.NLearn + every];   // includes one break
   blocks.forEach((b, i) => {
     let trials = design.Main.filter((T) => T.Block === b);
     if (QUICK) trials = trials.slice(0, 4);
     trials.forEach((T) => tl.push(seqTrial(T)));
-    if (b % every === 0 && b < nB && i < blocks.length - 1) {
-      tl.push(message(TXT.breakWait(b / every, nParts), { choices: "NO_KEYS", trial_duration: design.Stim.minBreak * 1000,
-        on_start: savePart }));
-      tl.push(message(TXT.break(b / every, nParts), AUTO ? { trial_duration: 100 } : {}));
-    }
+    if (b % every === 0 && b < nB && i < blocks.length - 1) tl.push(...breakTrials(b / every, nParts));
   });
-  tl.push(message(TXT.recog, { on_start: savePart }));
+  tl.push(message(TXT.recog));
   (QUICK ? design.Recog.slice(0, 3) : design.Recog).forEach((T) => tl.push(seqTrial(T)));
   tl.push({ timeline: [{ type: jsPsychFullscreen, fullscreen_mode: false, delay_after: 0 }], conditional_function: isFullscreen });
   tl.push({ type: SavePlugin });
-  if (AUTO) tl.forEach((t) => { if (t.type === jsPsychHtmlKeyboardResponse && t.choices !== "NO_KEYS") t.trial_duration = 50; });
   return tl;
 }
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && e.shiftKey) {
-    const text = toCSV(trialRows());
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-    a.download = `${fileBase()}_aborted.csv`;
-    a.click();
-    jsPsych.abortExperiment("Aborted (Shift+Esc), data saved.");
+    if (!DEMO) jsPsych.data.get().localSave("json", `${fileBase()}_aborted.json`);
+    jsPsych.abortExperiment(DEMO ? "Demo stopped." : "Aborted (Shift+Esc), data saved.");
   }
 });
 
+// First page: language (own layer, before jsPsych starts)
+function chooseLanguage() {
+  if (LANG) return Promise.resolve();
+  return new Promise((resolve) => {
+    const el = document.createElement("div");
+    el.style.cssText = "position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;text-align:center;background:#000";
+    el.innerHTML = `<div class="msg"><p>Bitte wählen Sie die Sprache.<br>Please choose your language.</p>` +
+      `<p><button class="jspsych-btn" data-l="de">Deutsch</button> &nbsp; ` +
+      `<button class="jspsych-btn" data-l="en">English</button></p></div>`;
+    document.body.appendChild(el);
+    el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { LANG = b.dataset.l; el.remove(); resolve(); }));
+  });
+}
+
 (async () => {
   if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
-    document.body.innerHTML = `<div class="msg" style="margin:40px auto">${TXT.mobile}</div>`;
+    document.body.innerHTML = `<div class="msg" style="margin:40px auto">${TXTS.de.mobile}<hr>${TXTS.en.mobile}</div>`;
     return;
   }
+  if (AUTO && !LANG) LANG = "de";
+  await chooseLanguage();
+  TXT = TXTS[LANG]; KEYNAME = KEYNAMES[LANG];
   await assignSubject();
-  const r = await fetch(`trials/S${pad(SUBJ)}.json`);
+  const r = await fetch(`trials/S${pad(SUBJ)}.json?v=${window.STUDY_BUILD || ""}`);
   if (!r.ok) {
     document.body.innerHTML = `<p style="color:#ddd">No trial list for participant ${SUBJ} (trials/S${pad(SUBJ)}.json).</p>`;
     return;
@@ -312,9 +432,9 @@ document.addEventListener("keydown", (e) => {
     document.body.innerHTML = `<p style="color:#ddd">Trial list / experiment mismatch.</p>`;
     return;
   }
-  jsPsych.data.addProperties({ sona_id: FROM_SONA ? SONA_ID : "", subj_source: SUBJ_SOURCE, test_run: IS_TEST ? 1 : 0,
-    screen_w: screen.width, screen_h: screen.height, dpr: window.devicePixelRatio, user_agent: navigator.userAgent,
-    start: START_STAMP });
-  window.__state = { subj: SUBJ, source: SUBJ_SOURCE };
+  jsPsych.data.addProperties({ study: STUDY, experiment: CONF.experiment, subj: SUBJ, participant: PART, subj_source: SUBJ_SOURCE,
+    sona_id: FROM_SONA ? SONA_ID : "", test_run: IS_TEST ? 1 : 0, demo: DEMO ? 1 : 0, lang: LANG, build: window.STUDY_BUILD || "",
+    screen_w: screen.width, screen_h: screen.height, dpr: window.devicePixelRatio, user_agent: navigator.userAgent, start: START_STAMP });
+  window.__state = { subj: SUBJ, part: PART, source: SUBJ_SOURCE, token: TOKEN };
   jsPsych.run(buildTimeline());
 })();
