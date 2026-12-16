@@ -47,7 +47,8 @@ const KEYNAMES = { de: { ArrowUp: "OBEN", ArrowDown: "UNTEN" }, en: { ArrowUp: "
 
 const TXTS = {
   de: {
-    mobile: "<p>Dieses Experiment funktioniert nur an einem Computer mit Tastatur.<br>Bitte öffnen Sie den Link an einem Laptop oder PC.</p>",
+    mobile: "<p>Vielen Dank für Ihr Interesse an unserer Studie!</p><p>Eine Teilnahme ist leider nur an einem <b>Computer oder Laptop mit Maus (bzw. Touchpad) und Tastatur</b> möglich, " +
+      "nicht mit einem Smartphone oder Tablet. Bitte öffnen Sie den Link noch einmal an einem Computer.</p><p>Es wurden keine Daten gespeichert.</p>",
     consent: (mail) => "<div class='left'><h2>Teilnahmeinformation und Einverständnis</h2>" +
       "<p><b>Worum geht es?</b> In dieser Studie untersuchen wir, wie schnell und genau Menschen auf visuelle Reize reagieren, " +
       "die kurz nacheinander an verschiedenen Orten auf dem Bildschirm erscheinen. Sie sehen in jedem Durchgang einige Buchstaben " +
@@ -112,7 +113,8 @@ const TXTS = {
     experimenter: "die Versuchsleitung",
   },
   en: {
-    mobile: "<p>This experiment only works on a computer with a keyboard.<br>Please open the link on a laptop or desktop computer.</p>",
+    mobile: "<p>Thank you for your interest in our study!</p><p>Unfortunately, you can only take part on a <b>computer or laptop with a mouse (or touchpad) and keyboard</b>, " +
+      "not on a smartphone or tablet. Please open the link again on a computer.</p><p>No data have been saved.</p>",
     consent: (mail) => "<div class='left'><h2>Participant information and consent</h2>" +
       "<p><b>What is this about?</b> In this study we examine how quickly and accurately people respond to visual stimuli that " +
       "appear briefly, one after another, at different places on the screen. On each trial you will see some letters and a digit " +
@@ -404,6 +406,20 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// Phones and tablets are refused before anything starts (nothing is assigned or saved).
+// User agent catches phones and most tablets; iPads since iPadOS 13 call themselves "Macintosh"
+// (caught by touch points: Macs have none); Android tablets in "desktop site" mode are caught by
+// having only a touch pointer (touchscreen laptops also have a mouse/trackpad, so they pass).
+function isPhoneOrTablet() {
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|PlayBook|BlackBerry|IEMobile|Opera Mini/i.test(ua)) return true;
+  if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return true;
+  const mm = (q) => window.matchMedia && window.matchMedia(q).matches;
+  if (navigator.maxTouchPoints > 0 && mm("(pointer: coarse)") && !mm("(any-pointer: fine)")) return true;
+  return false;
+}
+
 // First page: language (own layer, before jsPsych starts)
 function chooseLanguage() {
   if (LANG) return Promise.resolve();
@@ -419,7 +435,7 @@ function chooseLanguage() {
 }
 
 (async () => {
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
+  if (isPhoneOrTablet()) {
     document.body.innerHTML = `<div class="msg" style="margin:40px auto">${TXTS.de.mobile}<hr>${TXTS.en.mobile}</div>`;
     return;
   }
