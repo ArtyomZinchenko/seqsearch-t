@@ -72,6 +72,8 @@ const TXTS = {
     age: "Alter (Jahre)", gender: "Geschlecht", genderOpts: [["F", "weiblich"], ["M", "männlich"], ["D", "divers"]],
     hand: "Händigkeit", handOpts: [["R", "rechts"], ["L", "links"]], next: "Weiter",
     fs: "<p>Das Experiment läuft im Vollbildmodus.</p><p>Klicken Sie auf „Weiter“, um ihn zu starten.</p>",
+    distance: "<p>Bitte setzen Sie sich für das ganze Experiment etwa <b>70 cm</b> (etwa eine Armlänge) " +
+      "vom Bildschirm entfernt hin und bleiben Sie möglichst so sitzen.</p><p>Drücken Sie die Leertaste, um fortzufahren.</p>",
     fsLost: "<p>Der Vollbildmodus wurde beendet.</p><p>Bitte klicken Sie auf „Weiter“, um zum Vollbild zurückzukehren.</p>",
     instr: (k4, k5) => "<p><b>Anleitung</b></p><p>In jedem Durchgang erscheinen in den grauen Feldern nacheinander vier Buchstaben " +
       "und eine Ziffer (4 oder 5).</p><p>Ihre Aufgabe: Sobald die Ziffer erscheint, drücken Sie so schnell und so genau wie möglich<br>" +
@@ -134,6 +136,8 @@ const TXTS = {
     age: "Age (years)", gender: "Gender", genderOpts: [["F", "female"], ["M", "male"], ["D", "diverse"]],
     hand: "Handedness", handOpts: [["R", "right"], ["L", "left"]], next: "Continue",
     fs: "<p>The experiment runs in full-screen mode.</p><p>Click “Continue” to switch to full screen.</p>",
+    distance: "<p>Please sit about <b>70 cm</b> (about an arm's length) from the screen for the whole experiment " +
+      "and try to stay in that position.</p><p>Press SPACE to continue.</p>",
     fsLost: "<p>Full-screen mode was left.</p><p>Please click “Continue” to return to full screen.</p>",
     instr: (k4, k5) => "<p><b>Instructions</b></p><p>On every trial, four letters and one digit (4 or 5) appear one after another in the grey squares.</p>" +
       "<p>Your task: as soon as the digit appears, press as quickly and accurately as possible<br>" +
@@ -372,6 +376,7 @@ function buildTimeline() {
   if (AUTO || DEMO) PERSON = { age: 30, gender: "D", handedness: "R" };   // no forms; nothing is saved
   else tl.push(consentForm(), infoForm());
   if (!AUTO) tl.push(fullscreenTrial(TXT.fs));
+  tl.push(message(TXT.distance));
   tl.push(message(TXT.instr(k4, k5)));
   (QUICK ? design.Practice.slice(0, 3) : design.Practice).forEach((T) => tl.push(seqTrial(T)));
   tl.push(message(TXT.practiceEnd(k4, k5, nB)));
