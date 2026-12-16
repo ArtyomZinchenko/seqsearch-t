@@ -406,19 +406,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// Phones and tablets are refused before anything starts (nothing is assigned or saved).
-// User agent catches phones and most tablets; iPads since iPadOS 13 call themselves "Macintosh"
-// (caught by touch points: Macs have none); Android tablets in "desktop site" mode are caught by
-// having only a touch pointer (touchscreen laptops also have a mouse/trackpad, so they pass).
-function isPhoneOrTablet() {
-  const ua = navigator.userAgent || "";
-  if (/Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|PlayBook|BlackBerry|IEMobile|Opera Mini/i.test(ua)) return true;
-  if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
-  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return true;
-  const mm = (q) => window.matchMedia && window.matchMedia(q).matches;
-  if (navigator.maxTouchPoints > 0 && mm("(pointer: coarse)") && !mm("(any-pointer: fine)")) return true;
-  return false;
-}
+// isPhoneOrTablet() is in device-check.js (also used by device.html).
 
 // First page: language (own layer, before jsPsych starts)
 function chooseLanguage() {
