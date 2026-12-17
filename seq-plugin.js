@@ -84,6 +84,11 @@ var jsPsychSeqTrial = (function (jspsych) {
         }
       }
 
+      // Draw the empty screen (background + placeholders) now, before the first animation frame:
+      // otherwise the new canvas is shown blank for one frame at every trial start (a visible
+      // flicker of the placeholders every few seconds; fixed in build 9). Timing is unchanged.
+      draw({});
+
       const frame = () => new Promise((res) => requestAnimationFrame(res));
       const deltas = [];
       let lastTs = null;
