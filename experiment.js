@@ -54,7 +54,8 @@ const TXTS = {
       "die kurz nacheinander an verschiedenen Orten auf dem Bildschirm erscheinen. Sie sehen in jedem Durchgang einige Buchstaben " +
       "und eine Ziffer und geben per Pfeiltaste an, welche Ziffer erschienen ist. Die genaue Anleitung folgt.</p>" +
       "<p><b>Dauer:</b> etwa <b>60–75 Minuten</b>, mit kurzen Pausen.</p>" +
-      "<p><b>Genauigkeit:</b> Bitte arbeiten Sie während des gesamten Experiments <b>konzentriert und so genau wie möglich</b>. " +
+      "<p class='notice'>Die Pausen sind zeitlich begrenzt: nach je 5 Blöcken höchstens 1 Minute, nach je 20 Blöcken eine längere Pause von höchstens 3 Minuten. Danach geht das Experiment automatisch weiter. Sie können jede Pause auch früher beenden, indem Sie einfach die Leertaste drücken. Bitte planen Sie die Zeit ohne Unterbrechungen ein.</p>" +
+      "<p class='box-green'><b>Genauigkeit:</b> Bitte arbeiten Sie während des gesamten Experiments <b>konzentriert und so genau wie möglich</b>. " +
       "Ihre Daten sind für uns nur verwertbar, wenn Sie die Aufgabe ernsthaft bearbeiten. " +
       "<b>Wir prüfen Genauigkeit und Reaktionszeiten jedes Datensatzes.</b></p>" +
       "<p><b>Versuchspersonenstunden:</b> Die Gutschrift erfolgt <b>nur bei vollständiger Teilnahme</b>, also wenn Sie das Experiment " +
@@ -65,7 +66,7 @@ const TXTS = {
       "zu Browser und Bildschirm, ohne Namen (nur mit Ihrem SONA-Code). Die Daten werden erst <b>am Ende</b> übertragen. " +
       "<b>Bitte laden Sie am Ende zusätzlich die angebotene Datendatei herunter und bewahren Sie sie auf, bis Ihnen die Teilnahme " +
       "gutgeschrieben wurde</b>, damit bei einem Übertragungsfehler nichts verloren geht.</p>" +
-      "<p><b>Voraussetzungen:</b> ein Computer oder Laptop mit Tastatur (kein Tablet oder Smartphone), ein ruhiger Raum ohne Unterbrechungen. " +
+      "<p class='box-yellow'><b>Voraussetzungen:</b> ein Computer oder Laptop mit Tastatur (kein Tablet oder Smartphone), ein ruhiger Raum ohne Unterbrechungen. " +
       "Bitte schalten Sie Ihr Handy stumm und schließen Sie andere Programme. Bitte nehmen Sie nur einmal teil.</p>" +
       `<p><b>Kontakt</b> bei Fragen oder Problemen: ${mail}</p></div>`,
     consentCheck: "Ich habe die Informationen gelesen und bin mit der Teilnahme einverstanden.",
@@ -83,16 +84,22 @@ const TXTS = {
       "<p>Bitte arbeiten Sie während des gesamten Experiments <b>konzentriert und so genau wie möglich</b>. " +
       "Ihre Daten sind für uns nur verwertbar, wenn Sie die Aufgabe ernsthaft bearbeiten. Wir prüfen Genauigkeit und Reaktionszeiten jedes Datensatzes.</p>" +
       "<p>Bitte bleiben Sie im Vollbildmodus und wechseln Sie nicht in andere Fenster. Pausen sind nur in den vorgesehenen Pausen möglich.</p>" +
+      "<p class='notice'>WICHTIG – Die Pausen sind zeitlich begrenzt:<br>nach je 5 Blöcken eine kurze Pause von höchstens <u>1 Minute</u>,<br>" +
+      "nach je 20 Blöcken eine längere Pause von höchstens <u>3 Minuten</u>.<br>Ein Countdown zeigt die verbleibende Zeit. " +
+      "Danach geht das Experiment <u>automatisch</u> weiter.<br>Wenn Sie früher weitermachen möchten, drücken Sie einfach die <u>Leertaste</u>.<br>Bitte bleiben Sie auch in den Pausen am Platz.</p>" +
       "<p>Zuerst folgen einige Übungsdurchgänge. Drücken Sie die Leertaste, um die Übung zu starten.</p>",
     practiceEnd: (k4, k5, n) => `<p>Die Übung ist beendet.</p><p>Zur Erinnerung: 4 = Pfeiltaste <b>${k4}</b>, 5 = Pfeiltaste <b>${k5}</b>.</p>` +
       `<p>Jetzt beginnt das eigentliche Experiment: ${n} kurze Blöcke mit regelmäßigen Pausen (insgesamt etwa 55 Minuten).</p>` +
+      "<p class='notice'>Zur Erinnerung: Pausen dauern höchstens 1 Minute, nach je 20 Blöcken höchstens 3 Minuten. Danach geht es automatisch weiter. Mit der Leertaste können Sie eine Pause jederzeit früher beenden.</p>" +
       "<p>Bitte bleiben Sie bis zum Ende <b>konzentriert</b> und antworten Sie so schnell und so genau wie möglich.</p>" +
       "<p>Drücken Sie die Leertaste, um zu beginnen.</p>",
-    breakHead: (d, n) => `<p>Kurze Pause.</p><p>Sie haben Abschnitt ${d} von ${n} geschafft.</p>`,
+    breakHead: (d, n, long) => `<p>${long ? "Längere Pause (höchstens 3 Minuten)." : "Kurze Pause (höchstens 1 Minute). Nach je 20 Blöcken gibt es eine längere Pause (höchstens 3 Minuten)."}</p><p>Sie haben Abschnitt ${d} von ${n} geschafft.</p>`,
+    breakLeft: "Das Experiment geht automatisch weiter in:",
+    breakSoon: "<p class='notice'>Gleich geht es weiter! Bitte legen Sie die Finger auf die Pfeiltasten.</p>",
     breakStats: (acc, rt) => `<p>Richtig: ${acc} %&nbsp;&nbsp;&nbsp;&nbsp;Mittlere Reaktionszeit: ${rt} ms</p>`,
     breakWarn: "<p class='warn'>In diesem Abschnitt waren Sie weniger genau. Bitte achten Sie wieder genau darauf, welche Ziffer (4 oder 5) erscheint.</p>",
     breakWait: "<p>&nbsp;</p>",
-    breakGo: "<p>Drücken Sie die Leertaste, um weiterzumachen.</p>",
+    breakGo: "<p>Wenn Sie bereit sind, drücken Sie einfach die <b>Leertaste</b>, um die Pause früher zu beenden.</p>",
     wrong: "Falsch!",
     recog: "<p>Fast geschafft!</p><p>Ohne dass Sie es wussten, wurde die Hälfte der Buchstabenfolgen im Experiment " +
       "immer wieder gezeigt: einige Folgen haben Sie sehr oft gesehen.</p>" +
@@ -120,7 +127,8 @@ const TXTS = {
       "appear briefly, one after another, at different places on the screen. On each trial you will see some letters and a digit " +
       "and indicate with an arrow key which digit appeared. Detailed instructions follow.</p>" +
       "<p><b>Duration:</b> about <b>60–75 minutes</b>, with short breaks.</p>" +
-      "<p><b>Accuracy:</b> Please stay <b>focused and respond as accurately as possible</b> throughout the experiment. " +
+      "<p class='notice'>The breaks are time-limited: at most 1 minute after every 5 blocks, and a longer break of at most 3 minutes after every 20 blocks. After that the experiment continues automatically. You can also end any break earlier by simply pressing the space bar. Please plan this time without interruptions.</p>" +
+      "<p class='box-green'><b>Accuracy:</b> Please stay <b>focused and respond as accurately as possible</b> throughout the experiment. " +
       "Your data are only usable if you take the task seriously. <b>We check the accuracy and response times of every data set.</b></p>" +
       "<p><b>Credit:</b> Credit is granted <b>only for complete participation</b>, i.e. if you finish the experiment and your complete " +
       "data set has been saved. You receive it at the end via the button “Continue to SONA”.</p>" +
@@ -130,7 +138,7 @@ const TXTS = {
       "and screen, without your name (only with your SONA code). The data are sent only <b>at the end</b>. " +
       "<b>Please also download the data file offered at the end and keep it until your participation has been credited</b>, " +
       "so that nothing is lost if the transfer fails.</p>" +
-      "<p><b>Requirements:</b> a computer or laptop with a keyboard (no tablet or smartphone) and a quiet room without interruptions. " +
+      "<p class='box-yellow'><b>Requirements:</b> a computer or laptop with a keyboard (no tablet or smartphone) and a quiet room without interruptions. " +
       "Please silence your phone and close other programs. Please take part only once.</p>" +
       `<p><b>Contact</b> for questions or problems: ${mail}</p></div>`,
     consentCheck: "I have read the information and agree to take part.",
@@ -148,16 +156,22 @@ const TXTS = {
       "<p>Please stay <b>focused and respond as accurately as possible</b> throughout the experiment. " +
       "Your data are only usable if you take the task seriously. We check the accuracy and response times of every data set.</p>" +
       "<p>Please stay in full-screen mode and do not switch to other windows. Breaks are only possible during the scheduled breaks.</p>" +
+      "<p class='notice'>IMPORTANT – the breaks are time-limited:<br>a short break of at most <u>1 minute</u> after every 5 blocks,<br>" +
+      "a longer break of at most <u>3 minutes</u> after every 20 blocks.<br>A countdown shows the time left. " +
+      "After that the experiment continues <u>automatically</u>.<br>If you want to continue earlier, simply press the <u>SPACE bar</u>.<br>Please stay at your computer during the breaks.</p>" +
       "<p>First, there are a few practice trials. Press SPACE to start the practice.</p>",
     practiceEnd: (k4, k5, n) => `<p>The practice is over.</p><p>Reminder: 4 = <b>${k4}</b> arrow, 5 = <b>${k5}</b> arrow.</p>` +
       `<p>The experiment starts now: ${n} short blocks with regular breaks (about 55 minutes in total).</p>` +
+      "<p class='notice'>Reminder: breaks last at most 1 minute, and at most 3 minutes after every 20 blocks. After that the experiment continues automatically. You can end any break earlier with the SPACE bar.</p>" +
       "<p>Please stay <b>focused</b> until the end and respond as quickly and as accurately as possible.</p>" +
       "<p>Press SPACE to begin.</p>",
-    breakHead: (d, n) => `<p>Take a short break.</p><p>You have completed part ${d} of ${n}.</p>`,
+    breakHead: (d, n, long) => `<p>${long ? "Longer break (at most 3 minutes)." : "Short break (at most 1 minute). A longer break (at most 3 minutes) follows every 20 blocks."}</p><p>You have completed part ${d} of ${n}.</p>`,
+    breakLeft: "The experiment continues automatically in:",
+    breakSoon: "<p class='notice'>Starting again soon! Please put your fingers on the arrow keys.</p>",
     breakStats: (acc, rt) => `<p>Correct: ${acc} %&nbsp;&nbsp;&nbsp;&nbsp;Mean response time: ${rt} ms</p>`,
     breakWarn: "<p class='warn'>You were less accurate in this part. Please pay close attention again to which digit (4 or 5) appears.</p>",
     breakWait: "<p>&nbsp;</p>",
-    breakGo: "<p>Press SPACE to continue.</p>",
+    breakGo: "<p>When you are ready, simply press <b>SPACE</b> to end the break early.</p>",
     wrong: "Wrong!",
     recog: "<p>We are almost done.</p><p>Unknown to you, half of the letter sequences in this experiment were repeated " +
       "again and again: you saw some sequences very many times.</p>" +
@@ -335,12 +349,42 @@ function breakStats(done) {          // feedback for the main trials since the p
   const rt = ok.length ? Math.round(ok.reduce((a, t) => a + t.rt, 0) / ok.length) : 0;
   return TXT.breakStats(acc, rt) + (acc < ACC_WARNING ? TXT.breakWarn : "");
 }
-function breakTrials(done, total) {
-  const head = () => `<div class="msg">${TXT.breakHead(done, total)}${breakStats(done)}`;
+// Break limits (build 8, 2026-12-17, as Study 5 build 17/18): every break ends automatically.
+// Breaks after blocks 20, 40, 60, 80, 100 last at most 3 min, all others at most 1 min. Space ends a
+// break early, as before only after minBreak. Saved per break row: break_after_part, break_long,
+// break_max_s; on the Space row also break_timeout (1 = ended by the limit).
+const BREAK_MAX_S = 60, LONG_BREAK_MAX_S = 180, LONG_BREAK_EVERY_BLOCKS = 20, BREAK_SOON_S = 10;
+let breakEnd = 0, breakTimer = null;
+function breakTick() {
+  const left = Math.max(0, Math.ceil((breakEnd - performance.now()) / 1000));
+  const cd = document.getElementById("cd"), soon = document.getElementById("cdsoon");
+  if (cd) {
+    cd.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    cd.classList.toggle("soon", left <= BREAK_SOON_S);
+  }
+  if (soon) soon.style.visibility = left <= BREAK_SOON_S ? "visible" : "hidden";
+}
+function breakTicks(on) {
+  if (breakTimer) clearInterval(breakTimer);
+  breakTimer = on ? setInterval(breakTick, 200) : null;
+  if (on) breakTick();
+}
+function breakTrials(done, total, block) {
+  const long = block % LONG_BREAK_EVERY_BLOCKS === 0;
+  const maxS = long ? LONG_BREAK_MAX_S : BREAK_MAX_S;
+  const page = (tail) => () => `<div class="msg">${TXT.breakHead(done, total, long)}${breakStats(done)}` +
+    `<p>${TXT.breakLeft}<br><span id="cd" class="countdown"></span></p>${tail}` +
+    `<div id="cdsoon" style="visibility:hidden">${TXT.breakSoon}</div></div>`;
+  const data = { break_after_part: done, break_long: long ? 1 : 0, break_max_s: maxS };
   return [
-    message("", { stimulus: () => `${head()}${TXT.breakWait}</div>`, choices: "NO_KEYS",
-      trial_duration: AUTO ? 50 : design.Stim.minBreak * 1000, data: { break_after_part: done } }),
-    message("", { stimulus: () => `${head()}${TXT.breakGo}</div>`, data: { break_after_part: done } }),
+    message("", { stimulus: page(TXT.breakWait), choices: "NO_KEYS",
+      trial_duration: AUTO ? 50 : design.Stim.minBreak * 1000, data,
+      on_start: () => { breakEnd = performance.now() + (AUTO ? 100 : maxS * 1000); },
+      on_load: () => breakTicks(true), on_finish: () => breakTicks(false) }),
+    message("", { stimulus: page(TXT.breakGo), data,
+      trial_duration: () => Math.max(0, Math.round(breakEnd - performance.now())),
+      on_load: () => breakTicks(true),
+      on_finish: (d) => { breakTicks(false); d.break_timeout = d.response === null ? 1 : 0; } }),
   ];
 }
 
@@ -390,7 +434,7 @@ function buildTimeline() {
     let trials = design.Main.filter((T) => T.Block === b);
     if (QUICK) trials = trials.slice(0, 4);
     trials.forEach((T) => tl.push(seqTrial(T)));
-    if (b % every === 0 && b < nB && i < blocks.length - 1) tl.push(...breakTrials(b / every, nParts));
+    if (b % every === 0 && b < nB && i < blocks.length - 1) tl.push(...breakTrials(b / every, nParts, b));
   });
   tl.push(message(TXT.recog));
   (QUICK ? design.Recog.slice(0, 3) : design.Recog).forEach((T) => tl.push(seqTrial(T)));

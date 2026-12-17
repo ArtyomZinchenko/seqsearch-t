@@ -11,21 +11,30 @@
   <script src="https://unpkg.com/@jspsych/plugin-fullscreen@2.1.0"></script>
   <link rel="stylesheet" href="https://unpkg.com/jspsych@8.4.0/css/jspsych.css">
   <!-- BUILD: raise STUDY_BUILD and every ?v= below after each change (GitHub Pages caches about 10 min) -->
-  <script>window.STUDY_BUILD = "7";
+  <script>window.STUDY_BUILD = "8";
     window.STUDY_ASSIGN_URL = "https://script.google.com/macros/s/AKfycbyDfbv7QFRJaXFmjMj7UVyWJLlxzMP3v7DWakbdMIdRETYe6sCxi8HvmXZBNwEmR86_Og/exec";   // Apps Script /exec URL (../assign_apps_script.gs); empty: DataPipe counter</script>
-  <script src="seq-plugin.js?v=7"></script>
+  <script src="seq-plugin.js?v=8"></script>
   <style>
     html, body { background: #000; color: #ddd; }
     .msg { max-width: 900px; font-size: 20px; line-height: 1.5; }
     .msg .left { text-align: left; font-size: 17px; }
     .msg .warn { color: #ffb0b0; font-weight: bold; }
+    /* highlighted boxes (build 8, as Study 5 build 18): muted fills with a clear frame, white text;
+       red = break limits, green = accuracy, yellow = requirements. Solid fills tuned for the black background. */
+    .msg .notice, .msg .box-green, .msg .box-yellow { color: #fff; border: 2px solid; border-radius: 8px; padding: 8px 16px; }
+    .msg .notice { background: rgb(105, 42, 42); border-color: #e39090; font-weight: bold; }
+    .msg .box-green { background: rgb(36, 92, 52); border-color: #94d3a2; }
+    .msg .box-yellow { background: rgb(98, 82, 22); border-color: #e3cf7f; }
+    .msg .left .notice { font-size: 17px; }
+    .msg .countdown { display: inline-block; font-size: 46px; font-weight: bold; padding: 4px 22px; border-radius: 8px; border: 3px solid #ddd; margin: 6px 0; font-variant-numeric: tabular-nums; }
+    .msg .countdown.soon { background: rgb(105, 42, 42); border-color: #e39090; color: #fff; }
     input, select { font-size: 18px; margin-top: 4px; }
   </style>
 </head>
 <body>
-  <script src="config.js?v=7"></script>
-  <script src="contact.js?v=7"></script>
-  <script src="device-check.js?v=7"></script>
-  <script src="experiment.js?v=7"></script>
+  <script src="config.js?v=8"></script>
+  <script src="contact.js?v=8"></script>
+  <script src="device-check.js?v=8"></script>
+  <script src="experiment.js?v=8"></script>
 </body>
 </html>
